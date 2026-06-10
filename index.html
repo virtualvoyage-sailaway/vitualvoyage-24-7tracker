@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Voyage Tracker</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+html, body { margin:0; height:100%; background:black; color:white; font-family:Arial; }
+#sidebar { width:280px; height:100%; float:left; background:#111; padding:15px; box-sizing:border-box; }
+#map { width:calc(100% - 280px); height:100%; float:right; }
+
+button {
+  width:100%; padding:10px; margin-top:10px;
+  background:#1E90FF; border:none; color:white; border-radius:5px;
+}
+
+input[type=range] { width:100%; margin-top:15px; }
+
+#scrubber-container { position: relative; width: 100%; height: 10px; margin-top: -10px; }
+#scrubber-events { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+
+.scrubber-marker { position: absolute; width: 2px; height: 10px; background: red; }
+.scrubber-marker.gold { background: gold; }
+
+#scrubber-time { text-align: center; margin-top: 5px; font-size: 12px; color: #ccc; }
+
+.leaflet-div-icon { background: transparent !important; border: none !important; }
+
+/* boat */
+.boat {
+  position: relative;
+  width:0; height:0;
+  border-left:9px solid transparent;
+  border-right:9px solid transparent;
+  border-bottom:26px solid #1E90FF;
+  transform-origin:center;
+}
+.boat::after {
+  content:"";
+  position:absolute;
+  top:10px; left:-7px;
+  border-left:7px solid transparent;
+  border-right:7px solid transparent;
+  border-bottom:10px solid black;
+}
+
+/* compass */
+#compass-container { margin-top:15px; text-align:center; }
+
+#compass-circle {
+  width:90px; height:90px;
+  border:2px solid white;
+  border-radius:50%;
+  margin:10px auto;
+  position:relative;
+  background: radial-gradient(circle, #111 60%, #000);
+}
+#compass-circle::before {
+  content:"N";
+  position:absolute;
+  top:4px; left:50%;
+  transform:translateX(-50%);
+  font-size:12px;
+}
+
+#compass-arrow {
+  width:0; height:0;
+  border-left:6px solid transparent;
+  border-right:6px solid transparent;
+  border-bottom:35px solid red;
+  position:absolute;
+  top:10px; left:50%;
+  transform-origin:bottom center;
+  filter: drop-shadow(0 0 4px red);
+}
+
+#compass-center {
+  width:6px; height:6px;
+  background:white;
+  border-radius:50%;
+  position:absolute;
+  top:50%; left:50%;
+  transform:translate(-50%, -50%);
+}
+
+#heading-value { margin-top:5px; font-size:14px; }
+
+#time-label { margin-top:10px; text-align:center; font-weight:bold; }
+
+/* ===== MUSIC PLAYER ===== */
+#music-player {
+  margin-top: 18px;
+  border-top: 1px solid #222;
+  padding-top: 14px;
+}
+
+#player-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+#player-header span {
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #1E90FF;
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+#playlist-toggle-btn {
+  background: none;
+  border: 1px solid #333;
+  color: #888;
+  font-size: 9px;
+  letter-spacing: 1px;
+  padding: 3px 7px;
+  border-radius: 3px;
+  cursor: pointer;
+  width: auto;
+  margin-top: 0;
+  transition: border-color 0.2s, color 0.2s;
+}
+#playlist-toggle-btn:hover { border-color: #1E90FF; color: #1E90FF; }
+
+#track-display {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  min-height: 36px;
+}
+
+#waveform {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.wv-bar {
+  width: 3px;
+  background: #1E90FF;
+  border-radius: 2px 2px 0 0;
+  opacity: 0.7;
+  transform-origin: bottom;
+  transition: height 0.2s;
+}
+
+.wv-bar.playing { animation: wvPulse var(--spd, 0.6s) ease-in-out infinite alternate; }
+
+@keyframes wvPulse {
+  from { height: var(--lo, 4px); opacity: 0.4; }
+  to   { height: var(--hi, 20px); opacity: 1; }
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.3; }
+}
+
+#track-info { overflow: hidden; flex: 1; }
+
+#track-name {
+  font-size: 12px;
+  font-weight: bold;
+  color: #eee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#track-artist {
+  font-size: 10px;
+  color: #666;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#progress-wrap {
+  position: relative;
+  height: 4px;
+  background: #222;
+  border-radius: 2px;
+  cursor: pointer;
+  margin-bottom: 5px;
+}
+
+#progress-fill {
+  height: 100%;
+  background: #1E90FF;
+  border-radius: 2px;
+  width: 0%;
+  transition: width 0.25s linear;
+  pointer-events: none;
+}
+
+#progress-thumb {
+  position: absolute;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 50%;
+  left: 0%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+#progress-wrap:hover #progress-thumb { opacity: 1; }
+
+#time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #555;
+  margin-bottom: 10px;
+}
+
+#mp-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mp-btn {
+  background: none;
+  border: none;
+  color: #aaa;
+  cursor: pointer;
+  padding: 4px;
+  width: auto;
+  margin-top: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s, transform 0.1s;
+}
+.mp-btn:hover { color: white; transform: scale(1.15); }
+.mp-btn:active { transform: scale(0.92); }
+.mp-btn svg { display: block; }
+
+#mp-play-btn {
+  background: #1E90FF;
+  color: white;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, transform 0.1s;
+  box-shadow: 0 0 10px rgba(30,144,255,0.3);
+}
+#mp-play-btn:hover { background: #3aa0ff; transform: scale(1.08); }
+#mp-play-btn:active { transform: scale(0.94); }
+
+#volume-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+#volume-row svg { flex-shrink: 0; color: #555; }
+
+#vol-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  height: 3px;
+  background: #2a2a2a;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+#vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: #1E90FF;
+  cursor: pointer;
+}
+
+#playlist-panel {
+  display: none;
+  border-top: 1px solid #1a1a1a;
+  padding-top: 8px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+#playlist-panel.open { display: block; }
+
+.pl-track {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s;
+  border-left: 2px solid transparent;
+}
+.pl-track:hover { background: #1a1a1a; }
+.pl-track.active {
+  background: #0d1f33;
+  border-left-color: #1E90FF;
+}
+.pl-track-text { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+.pl-track-name { font-size: 11px; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-track-artist { font-size: 10px; color: #555; }
+
+.pl-track-del {
+  background: none;
+  border: none;
+  color: #333;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 3px;
+  width: auto;
+  margin-top: 0;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+.pl-track-del:hover { color: #ff4444; }
+
+#playlist-panel::-webkit-scrollbar { width: 3px; }
+#playlist-panel::-webkit-scrollbar-track { background: transparent; }
+#playlist-panel::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+/* Add Track button */
+#add-track-btn {
+  background: none;
+  border: 1px solid #333;
+  color: #888;
+  font-size: 9px;
+  letter-spacing: 1px;
+  padding: 3px 7px;
+  border-radius: 3px;
+  cursor: pointer;
+  width: auto;
+  margin-top: 0;
+  transition: border-color 0.2s, color 0.2s;
+}
+#add-track-btn:hover { border-color: #1E90FF; color: #1E90FF; }
+
+/* Add Track Modal */
+#add-track-modal {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.78);
+  z-index: 9999;
+  align-items: center;
+  justify-content: center;
+}
+#add-track-modal.open { display: flex; }
+
+#add-track-box {
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+  padding: 20px;
+  width: 290px;
+  max-width: calc(100vw - 40px);
+}
+
+#add-track-box h3 {
+  margin: 0 0 14px;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #1E90FF;
+  font-weight: bold;
+}
+
+.atm-input {
+  width: 100%;
+  background: #1a1a1a;
+  border: 1px solid #2a2a2a;
+  color: #eee;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  outline: none;
+  font-family: Arial;
+}
+.atm-input:focus { border-color: #1E90FF; }
+.atm-input::placeholder { color: #444; }
+
+#atm-url-hint {
+  font-size: 10px;
+  color: #444;
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+#atm-error {
+  font-size: 10px;
+  color: #ff5555;
+  margin: 0 0 8px;
+  display: none;
+}
+
+#atm-btns { display: flex; gap: 6px; }
+
+#atm-confirm {
+  flex: 1;
+  background: #1E90FF;
+  border: none;
+  color: white;
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-top: 0;
+  transition: background 0.2s;
+}
+#atm-confirm:hover { background: #3aa0ff; }
+
+#atm-cancel {
+  background: none;
+  border: 1px solid #333;
+  color: #666;
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-top: 0;
+  width: auto;
+  transition: border-color 0.2s, color 0.2s;
+}
+#atm-cancel:hover { border-color: #555; color: #888; }
+
+#yt-player { position: fixed; bottom: -9999px; left: -9999px; }
+</style>
+</head>
+
+<body>
+
+<div id="sidebar">
+  <h2>Live Voyage Tracker (Sailaway3)</h2>
+
+  <div id="boat-info">Al Awda...</div>
+
+  <button id="playBtn">⏸ Pause</button>
+  <button id="followBtn">Follow: ON</button>
+
+  <input type="range" id="scrubber" min="0" max="0" value="0">
+
+  <div id="scrubber-container">
+    <div id="scrubber-events"></div>
+  </div>
+
+  <div id="scrubber-time">--:--:--</div>
+
+  <div id="time-label">LIVE</div>
+
+  <div id="compass-container">
+    <div id="compass-circle">
+      <div id="compass-arrow"></div>
+      <div id="compass-center"></div>
+    </div>
+    <div id="heading-value">0°</div>
+  </div>
+
+  <!-- MUSIC PLAYER -->
+  <div id="music-player">
+    <div id="player-header">
+      <span>Ship's Radio</span>
+      <div style="display:flex;gap:5px;align-items:center;">
+        <button id="add-track-btn">+ ADD</button>
+        <button id="playlist-toggle-btn">STATIONS</button>
+      </div>
+    </div>
+
+    <div id="track-display">
+      <div id="waveform">
+        <div class="wv-bar" style="--lo:3px;--hi:8px; --spd:0.55s; height:5px;"></div>
+        <div class="wv-bar" style="--lo:4px;--hi:18px;--spd:0.42s; height:10px;"></div>
+        <div class="wv-bar" style="--lo:2px;--hi:22px;--spd:0.65s; height:16px;"></div>
+        <div class="wv-bar" style="--lo:5px;--hi:14px;--spd:0.38s; height:6px;"></div>
+        <div class="wv-bar" style="--lo:3px;--hi:26px;--spd:0.72s; height:20px;"></div>
+        <div class="wv-bar" style="--lo:2px;--hi:12px;--spd:0.50s; height:8px;"></div>
+        <div class="wv-bar" style="--lo:4px;--hi:19px;--spd:0.60s; height:14px;"></div>
+      </div>
+      <div id="track-info">
+        <div id="track-name">Groove Salad</div>
+        <div id="track-artist">SomaFM · Ambient/Electronic</div>
+      </div>
+    </div>
+
+    <div id="progress-wrap">
+      <div id="progress-fill"></div>
+      <div id="progress-thumb"></div>
+    </div>
+    <div id="time-row">
+      <span id="mp-current">0:00</span>
+      <span id="mp-total">0:00</span>
+    </div>
+    <div id="live-badge" style="display:none;align-items:center;gap:5px;margin-bottom:8px;">
+      <span id="live-dot" style="width:7px;height:7px;border-radius:50%;background:#ff4444;display:inline-block;animation:livePulse 1.1s ease-in-out infinite;"></span>
+      <span style="font-size:9px;letter-spacing:2px;color:#ff4444;font-weight:bold;">LIVE RADIO</span>
+    </div>
+
+    <div id="mp-controls">
+      <button class="mp-btn" id="mp-prev-btn" title="Previous">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/>
+        </svg>
+      </button>
+      <button id="mp-play-btn" title="Play / Pause">
+        <svg id="mp-play-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M8 5v14l11-7z"/>
+        </svg>
+      </button>
+      <button class="mp-btn" id="mp-next-btn" title="Next">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6h-2z"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="volume-row">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="#555">
+        <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
+      </svg>
+      <input type="range" id="vol-slider" min="0" max="1" step="0.02" value="0.6">
+    </div>
+
+    <div id="playlist-panel">
+      <!-- populated by JS -->
+    </div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<!-- Hidden YouTube player node (replaced by IFrame API) -->
+<div id="yt-player"></div>
+
+<!-- Add Track Modal -->
+<div id="add-track-modal">
+  <div id="add-track-box">
+    <h3>ADD TRACK</h3>
+    <input id="atm-name" class="atm-input" type="text" placeholder="Station / track name *" autocomplete="off">
+    <input id="atm-artist" class="atm-input" type="text" placeholder="Description (optional)" autocomplete="off">
+    <input id="atm-url" class="atm-input" type="url" placeholder="Stream URL or YouTube URL *" autocomplete="off">
+    <label style="display:flex;align-items:center;gap:7px;font-size:10px;color:#666;margin-bottom:10px;cursor:pointer;">
+      <input id="atm-live" type="checkbox" style="width:auto;margin:0;accent-color:#1E90FF;">
+      Live radio stream (hides progress bar)
+    </label>
+    <p id="atm-url-hint">Paste a live radio stream URL (e.g. .mp3 or .aac stream), a YouTube link, or any direct audio URL.</p>
+    <p id="atm-error"></p>
+    <div id="atm-btns">
+      <button id="atm-confirm">ADD TO PLAYLIST</button>
+      <button id="atm-cancel">CANCEL</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+const API_KEY = "sb_publishable_VoR3-xIKelHGItHSB0TzGA_U-McKhdo";
+
+// ===== STATE =====
+let historyData = [];
+let marker = null;
+let trailLine = null;
+
+let currentIndex = 0;
+let playing = true;
+let followMode = true;
+
+let currentHeading = 0;
+let currentScale = 1;
+let smoothHeading = 0;
+
+// ===== MAP =====
+const map = L.map('map').setView([41.03, -71.82], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+// zones
+L.circle([41.02944, -71.81575], { radius:50, color:'red', fillOpacity:0.1 })
+.addTo(map)
+.bindPopup("🚨 Disruption: Al Awda Successfully diverted vessels to another port from their trip from the levant, One vessel appeared to be sailing under and israeli flag The other an American Flag.");
+
+L.circle([41.7325, -49.9469], { radius:800, color:'gold', fillOpacity:0.2 })
+.addTo(map)
+.bindPopup("⚓ Symbolic: A planned stop over the resting place of RMS Titanic.");
+
+L.circle([41.39077, -70.50446], {
+  radius:50,
+  color:'lime',
+  fillColor:'lime',
+  fillOpacity:0.15
+})
+.addTo(map)
+.bindPopup("🟢Docking: Edgartown for refueling and engine work.");
+
+L.circle([41.57273, -70.43533], {
+  radius:50,
+  color:'orange',
+  fillColor:'orange',
+  fillOpacity:0.15
+})
+.addTo(map)
+.bindPopup("🟠Conditions: Al Awda stopped off the shores of Popponesset Beach due to rougher sea/wind conditions.");
+
+L.circle([41.65024, -70.27507], {
+  radius:50,
+  color:'lime',
+  fillColor:'lime',
+  fillOpacity:0.15
+})
+.addTo(map)
+.bindPopup("🟢Docking: Hyannis Marina for refueling and tracker refitting. PSA: tracker stopped working so it looks like we 'teleported' to the marina.");
+
+// boat
+const boatIcon = L.divIcon({
+  html:'<div class="boat"></div>',
+  iconSize:[20,20],
+  iconAnchor:[10,10]
+});
+
+// ===== UI =====
+const scrubber = document.getElementById("scrubber");
+const playBtn = document.getElementById("playBtn");
+const followBtn = document.getElementById("followBtn");
+const timeLabel = document.getElementById("time-label");
+
+playBtn.onclick = () => {
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+};
+
+followBtn.onclick = () => {
+  followMode = !followMode;
+  followBtn.textContent = "Follow: " + (followMode ? "ON" : "OFF");
+};
+
+scrubber.oninput = () => {
+  currentIndex = parseInt(scrubber.value);
+  playing = false;
+  render();
+};
+
+// ===== DATA (FULL FIX WITH PAGINATION) =====
+async function loadData(){
+  try {
+    let allData = [];
+    let from = 0;
+    const step = 1000;
+
+    while (true) {
+      const res = await fetch(
+        `https://lovdcmivvrucbiqhnehj.supabase.co/rest/v1/boat?select=*&order=timestamp.asc`,
+        {
+          headers: {
+            apikey: API_KEY,
+            Range: `${from}-${from + step - 1}`
+          },
+          cache: "no-store"
+        }
+      );
+
+      const chunk = await res.json();
+      if (!chunk.length) break;
+
+      allData = allData.concat(chunk);
+      if (chunk.length < step) break;
+
+      from += step;
+    }
+
+    historyData = allData;
+
+    scrubber.max = historyData.length - 1;
+
+    if (playing) {
+      currentIndex = historyData.length - 1;
+      scrubber.value = currentIndex;
+    }
+
+    render();
+
+  } catch(e) {
+    console.log(e);
+  }
+}
+
+// ===== TRANSFORM =====
+function updateBoatTransform() {
+  if (!marker) return;
+  const el = marker.getElement()?.querySelector('.boat');
+  if (el) {
+    el.style.transform = `rotate(${currentHeading}deg) scale(${currentScale})`;
+  }
+}
+
+map.on('zoom', () => {
+  currentScale = Math.max(0.6, Math.min(2.5, map.getZoom() / 10));
+  updateBoatTransform();
+});
+
+// ===== RENDER =====
+function render(){
+  if(!historyData.length) return;
+
+  const data = historyData.slice(0,currentIndex+1);
+  const last = data[data.length-1];
+  const coords = data.map(p => [p.lat, p.lon]);
+
+  if(!marker){
+    marker = L.marker([last.lat,last.lon],{icon:boatIcon}).addTo(map);
+  } else {
+    marker.setLatLng([last.lat,last.lon]);
+  }
+
+  currentHeading = last.cog || 0;
+  updateBoatTransform();
+
+  if(trailLine) map.removeLayer(trailLine);
+  trailLine = L.polyline(coords, {color:"#1E90FF"}).addTo(map);
+
+  document.getElementById("boat-info").innerHTML =
+    `Speed: ${(last.sog||0).toFixed(2)} kn<br>
+     Lat: ${last.lat.toFixed(4)}<br>
+     Lon: ${last.lon.toFixed(4)}`;
+
+  smoothHeading += (currentHeading - smoothHeading)*0.15;
+
+  document.getElementById("compass-arrow").style.transform =
+    `rotate(${smoothHeading}deg)`;
+
+  document.getElementById("heading-value").textContent =
+    `${Math.round(currentHeading)}°`;
+
+  let t;
+  if (typeof last.timestamp === "number") {
+    t = last.timestamp < 1e12
+      ? new Date(last.timestamp * 1000)
+      : new Date(last.timestamp);
+  } else {
+    t = new Date(last.timestamp);
+  }
+
+  document.getElementById("scrubber-time").textContent =
+    isNaN(t) ? "--:--:--" : t.toLocaleTimeString();
+
+  const age = (Date.now()/1000) - last.timestamp;
+  timeLabel.textContent = age > 10 ? "OFFLINE" : "LIVE";
+  timeLabel.style.color = age > 10 ? "red" : "lime";
+
+  if(followMode){
+    map.setView([last.lat,last.lon], map.getZoom(), {
+      animate:true,
+      duration:1
+    });
+  }
+}
+
+// LOOP
+loadData();
+setInterval(loadData,2000);
+
+// ===== MUSIC PLAYER =====
+
+// --- Default stations (live internet radio) ---
+const MP_DEFAULT = [
+  { name:"Groove Salad",    artist:"SomaFM · Ambient/Electronic",  url:"https://ice1.somafm.com/groovesalad-128-mp3",   live:true },
+  { name:"Drone Zone",      artist:"SomaFM · Deep Space Ambient",  url:"https://ice1.somafm.com/dronezone-128-mp3",     live:true },
+  { name:"Space Station",   artist:"SomaFM · Atmospheric Chill",   url:"https://ice1.somafm.com/spacestation-128-mp3",  live:true },
+  { name:"Lush",            artist:"SomaFM · Sensuous Female Vocals",url:"https://ice1.somafm.com/lush-128-mp3",       live:true },
+  { name:"Fluid",           artist:"SomaFM · Nu Jazz / Downbeat",  url:"https://ice1.somafm.com/fluid-128-mp3",        live:true },
+  { name:"Illinois Street Lounge", artist:"SomaFM · Classic Lounge", url:"https://ice1.somafm.com/illstreet-128-mp3", live:true },
+];
+
+function loadCustomTracks() {
+  try { return JSON.parse(localStorage.getItem("mp_custom_tracks") || "[]"); }
+  catch { return []; }
+}
+function saveCustomTracks(arr) {
+  localStorage.setItem("mp_custom_tracks", JSON.stringify(arr));
+}
+
+let MP_TRACKS = [
+  ...MP_DEFAULT.map(t => ({...t, custom: false})),
+  ...loadCustomTracks().map(t => ({...t, custom: true})),
+];
+
+// --- YouTube helpers ---
+function isYouTubeUrl(url) { return /youtube\.com|youtu\.be/i.test(url); }
+function extractYtId(url) {
+  const m = url.match(/(?:v=|youtu\.be\/|embed\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+// Load YouTube IFrame API
+let ytPlayer = null, ytReady = false, ytPollInterval = null;
+(function(){ const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
+
+window.onYouTubeIframeAPIReady = function() {
+  ytPlayer = new YT.Player('yt-player', {
+    height:'1', width:'1', videoId:'',
+    playerVars:{ autoplay:0, controls:0 },
+    events:{
+      onReady: () => { ytReady = true; },
+      onStateChange: (e) => {
+        if (e.data === YT.PlayerState.PLAYING)  { mpSetPlaying(true);  startYtPoll(); }
+        if (e.data === YT.PlayerState.PAUSED)   { mpSetPlaying(false); stopYtPoll(); }
+        if (e.data === YT.PlayerState.ENDED)    {
+          mpTrackIndex = (mpTrackIndex + 1) % MP_TRACKS.length;
+          mpLoadTrack(mpTrackIndex, true);
+        }
+      }
+    }
+  });
+};
+
+function startYtPoll() {
+  stopYtPoll();
+  ytPollInterval = setInterval(() => {
+    if (!ytReady || typeof ytPlayer.getDuration !== 'function') return;
+    const dur = ytPlayer.getDuration(), cur = ytPlayer.getCurrentTime();
+    if (!dur) return;
+    const pct = (cur / dur) * 100;
+    mpProgress.style.width = pct + '%';
+    mpThumb.style.left     = pct + '%';
+    mpCurrent.textContent  = mpFmt(cur);
+    mpTotal.textContent    = mpFmt(dur);
+  }, 500);
+}
+function stopYtPoll() { if (ytPollInterval) { clearInterval(ytPollInterval); ytPollInterval = null; } }
+
+// --- Player state ---
+let mpTrackIndex = 0;
+let mpPlaying = false;
+let currentPlayerType = 'audio'; // 'audio' | 'youtube'
+const mpAudio = new Audio();
+mpAudio.volume = 0.6;
+
+// --- DOM refs ---
+const mpPlayBtn   = document.getElementById("mp-play-btn");
+const mpPlayIcon  = document.getElementById("mp-play-icon");
+const mpPrevBtn   = document.getElementById("mp-prev-btn");
+const mpNextBtn   = document.getElementById("mp-next-btn");
+const mpProgress  = document.getElementById("progress-fill");
+const mpThumb     = document.getElementById("progress-thumb");
+const mpWrap      = document.getElementById("progress-wrap");
+const mpTimeRow   = document.getElementById("time-row");
+const mpLiveDot   = document.getElementById("live-badge");
+const mpCurrent   = document.getElementById("mp-current");
+const mpTotal     = document.getElementById("mp-total");
+const mpTrackName = document.getElementById("track-name");
+const mpArtist    = document.getElementById("track-artist");
+const mpVol       = document.getElementById("vol-slider");
+const mpWvBars    = document.querySelectorAll(".wv-bar");
+const plPanel     = document.getElementById("playlist-panel");
+const plToggleBtn = document.getElementById("playlist-toggle-btn");
+
+const addTrackBtn   = document.getElementById("add-track-btn");
+const addTrackModal = document.getElementById("add-track-modal");
+const atmName       = document.getElementById("atm-name");
+const atmArtist     = document.getElementById("atm-artist");
+const atmUrl        = document.getElementById("atm-url");
+const atmConfirm    = document.getElementById("atm-confirm");
+const atmCancel     = document.getElementById("atm-cancel");
+const atmError      = document.getElementById("atm-error");
+
+const PLAY_SVG  = `<path d="M8 5v14l11-7z"/>`;
+const PAUSE_SVG = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
+
+function mpFmt(s) {
+  if (isNaN(s) || !isFinite(s)) return "0:00";
+  const m = Math.floor(s / 60), sc = Math.floor(s % 60);
+  return `${m}:${sc < 10 ? "0" + sc : sc}`;
+}
+
+function mpSetPlaying(state) {
+  mpPlaying = state;
+  mpPlayIcon.innerHTML = state ? PAUSE_SVG : PLAY_SVG;
+  mpWvBars.forEach(b => b.classList.toggle("playing", state));
+}
+
+function doYtAction(ytId, autoplay) {
+  if (autoplay) { ytPlayer.loadVideoById(ytId); }
+  else          { ytPlayer.cueVideoById(ytId); }
+}
+
+function mpIsLive(t) { return !!(t && t.live); }
+
+function mpUpdateLiveUI(t) {
+  const live = mpIsLive(t);
+  mpWrap.style.display    = live ? 'none' : '';
+  mpTimeRow.style.display = live ? 'none' : '';
+  mpLiveDot.style.display = live ? 'flex' : 'none';
+}
+
+function mpLoadTrack(idx, autoplay) {
+  const t = MP_TRACKS[idx];
+  mpTrackName.textContent = t.name;
+  mpArtist.textContent    = t.artist || '';
+  mpProgress.style.width  = "0%";
+  mpThumb.style.left      = "0%";
+  mpCurrent.textContent   = "0:00";
+  mpTotal.textContent     = "0:00";
+  mpUpdateLiveUI(t);
+
+  mpAudio.pause();
+  stopYtPoll();
+  if (ytReady) { try { ytPlayer.stopVideo(); } catch(e){} }
+
+  if (isYouTubeUrl(t.url)) {
+    currentPlayerType = 'youtube';
+    mpAudio.src = '';
+    const ytId = extractYtId(t.url);
+    if (ytId) {
+      if (ytReady) {
+        doYtAction(ytId, autoplay);
+      } else {
+        const wait = setInterval(() => {
+          if (ytReady) { clearInterval(wait); doYtAction(ytId, autoplay); }
+        }, 200);
+      }
+    }
+  } else {
+    currentPlayerType = 'audio';
+    mpAudio.src = t.url;
+    if (autoplay) {
+      mpAudio.play().then(() => mpSetPlaying(true)).catch(() => mpSetPlaying(false));
+    }
+  }
+
+  if (!autoplay) mpSetPlaying(false);
+  mpUpdatePlaylist();
+}
+
+// --- Controls ---
+mpPlayBtn.addEventListener("click", () => {
+  if (mpPlaying) {
+    if (currentPlayerType === 'youtube' && ytReady) { ytPlayer.pauseVideo(); }
+    else { mpAudio.pause(); mpSetPlaying(false); }
+  } else {
+    if (currentPlayerType === 'youtube' && ytReady) { ytPlayer.playVideo(); }
+    else if (!mpAudio.src) { mpLoadTrack(mpTrackIndex, true); }
+    else { mpAudio.play().then(() => mpSetPlaying(true)).catch(() => {}); }
+  }
+});
+
+mpPrevBtn.addEventListener("click", () => {
+  const t = MP_TRACKS[mpTrackIndex];
+  if (!mpIsLive(t)) {
+    const earlyEnough = currentPlayerType === 'audio'
+      ? mpAudio.currentTime > 3
+      : (ytReady && ytPlayer.getCurrentTime() > 3);
+    if (earlyEnough) {
+      if (currentPlayerType === 'audio') mpAudio.currentTime = 0;
+      else if (ytReady) ytPlayer.seekTo(0, true);
+      return;
+    }
+  }
+  mpTrackIndex = (mpTrackIndex - 1 + MP_TRACKS.length) % MP_TRACKS.length;
+  mpLoadTrack(mpTrackIndex, mpPlaying);
+});
+
+mpNextBtn.addEventListener("click", () => {
+  mpTrackIndex = (mpTrackIndex + 1) % MP_TRACKS.length;
+  mpLoadTrack(mpTrackIndex, mpPlaying);
+});
+
+mpAudio.addEventListener("ended", () => {
+  if (currentPlayerType !== 'audio') return;
+  mpTrackIndex = (mpTrackIndex + 1) % MP_TRACKS.length;
+  mpLoadTrack(mpTrackIndex, true);
+});
+
+mpAudio.addEventListener("timeupdate", () => {
+  if (currentPlayerType !== 'audio' || !mpAudio.duration) return;
+  const pct = (mpAudio.currentTime / mpAudio.duration) * 100;
+  mpProgress.style.width = pct + "%";
+  mpThumb.style.left     = pct + "%";
+  mpCurrent.textContent  = mpFmt(mpAudio.currentTime);
+});
+
+mpAudio.addEventListener("loadedmetadata", () => {
+  if (currentPlayerType === 'audio') mpTotal.textContent = mpFmt(mpAudio.duration);
+});
+
+mpAudio.addEventListener("play",  () => { if (currentPlayerType === 'audio') mpSetPlaying(true); });
+mpAudio.addEventListener("pause", () => { if (currentPlayerType === 'audio') mpSetPlaying(false); });
+
+mpWrap.addEventListener("click", e => {
+  const rect = mpWrap.getBoundingClientRect();
+  const pct  = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  if (currentPlayerType === 'youtube' && ytReady) {
+    const dur = ytPlayer.getDuration();
+    if (dur) ytPlayer.seekTo(pct * dur, true);
+  } else if (mpAudio.duration) {
+    mpAudio.currentTime = pct * mpAudio.duration;
+  }
+});
+
+mpVol.addEventListener("input", () => {
+  const v = parseFloat(mpVol.value);
+  mpAudio.volume = v;
+  if (ytReady) { try { ytPlayer.setVolume(v * 100); } catch(e){} }
+});
+
+plToggleBtn.addEventListener("click", () => {
+  plPanel.classList.toggle("open");
+  plToggleBtn.textContent = plPanel.classList.contains("open") ? "CLOSE" : "STATIONS";
+});
+
+function mpUpdatePlaylist() {
+  plPanel.innerHTML = "";
+  MP_TRACKS.forEach((t, i) => {
+    const el = document.createElement("div");
+    el.className = "pl-track" + (i === mpTrackIndex ? " active" : "");
+
+    const textDiv = document.createElement("div");
+    textDiv.className = "pl-track-text";
+    const isYt = isYouTubeUrl(t.url);
+    const liveTag = t.live ? '<span style="font-size:8px;color:#ff4444;letter-spacing:1px;margin-left:4px;vertical-align:middle;">● LIVE</span>' : '';
+    textDiv.innerHTML =
+      `<span class="pl-track-name">${isYt ? '▶ ' : ''}${t.name}${liveTag}</span>` +
+      `<span class="pl-track-artist">${t.artist || (isYt ? 'YouTube' : '')}</span>`;
+    textDiv.addEventListener("click", () => { mpTrackIndex = i; mpLoadTrack(i, true); });
+    el.appendChild(textDiv);
+
+    if (t.custom) {
+      const del = document.createElement("button");
+      del.className = "pl-track-del";
+      del.textContent = "✕";
+      del.title = "Remove";
+      del.addEventListener("click", e => { e.stopPropagation(); removeCustomTrack(i); });
+      el.appendChild(del);
+    }
+
+    plPanel.appendChild(el);
+  });
+}
+
+function removeCustomTrack(idx) {
+  if (!MP_TRACKS[idx] || !MP_TRACKS[idx].custom) return;
+  const wasActive = idx === mpTrackIndex;
+  MP_TRACKS.splice(idx, 1);
+  saveCustomTracks(MP_TRACKS.filter(t => t.custom).map(t => ({ name:t.name, artist:t.artist, url:t.url })));
+  if (mpTrackIndex >= MP_TRACKS.length) mpTrackIndex = MP_TRACKS.length - 1;
+  if (wasActive) mpLoadTrack(mpTrackIndex, false);
+  else mpUpdatePlaylist();
+}
+
+// --- Add Track Modal ---
+addTrackBtn.addEventListener("click", () => {
+  atmName.value = ''; atmArtist.value = ''; atmUrl.value = '';
+  document.getElementById("atm-live").checked = false;
+  atmError.style.display = 'none';
+  addTrackModal.classList.add('open');
+  setTimeout(() => atmName.focus(), 50);
+});
+
+function closeModal() { addTrackModal.classList.remove('open'); }
+atmCancel.addEventListener("click", closeModal);
+addTrackModal.addEventListener("click", e => { if (e.target === addTrackModal) closeModal(); });
+
+atmConfirm.addEventListener("click", () => {
+  const name   = atmName.value.trim();
+  const artist = atmArtist.value.trim();
+  const url    = atmUrl.value.trim();
+  atmError.style.display = 'none';
+
+  if (!name) { atmError.textContent = 'Please enter a track name.'; atmError.style.display = 'block'; return; }
+  if (!url)  { atmError.textContent = 'Please enter a URL.';       atmError.style.display = 'block'; return; }
+  if (isYouTubeUrl(url) && !extractYtId(url)) {
+    atmError.textContent = 'Could not find a YouTube video ID in that URL.';
+    atmError.style.display = 'block';
+    return;
+  }
+
+  const newTrack = { name, artist, url, live: document.getElementById("atm-live").checked, custom: true };
+  MP_TRACKS.push(newTrack);
+  saveCustomTracks(MP_TRACKS.filter(t => t.custom).map(t => ({ name:t.name, artist:t.artist, url:t.url })));
+
+  closeModal();
+  if (!plPanel.classList.contains('open')) {
+    plPanel.classList.add('open');
+    plToggleBtn.textContent = 'CLOSE';
+  }  mpTrackIndex = MP_TRACKS.length - 1;
+  mpLoadTrack(mpTrackIndex, true);
+});
+
+[atmName, atmArtist, atmUrl].forEach(inp => {
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") atmConfirm.click(); });
+});
+
+// Init: build playlist & silently load first track
+mpUpdatePlaylist();
+mpLoadTrack(0, false);
+</script>
+
+</body>
+</html>
